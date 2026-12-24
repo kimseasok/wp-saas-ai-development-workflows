@@ -26,9 +26,10 @@ jobs:
       - name: Prepare verification tools
         run: |
           npm install --global pnpm@10.34.7
-          python3 -m venv .venv
-          .venv/bin/pip install 'PyYAML==6.0.2'
-          printf '%s\n' "$PWD/.venv/bin" >> "$GITHUB_PATH"
+          venv_path="$RUNNER_TEMP/wptf-python"
+          python3 -m venv "$venv_path"
+          "$venv_path/bin/python" -m pip install 'PyYAML==6.0.2'
+          printf '%s\n' "$venv_path/bin" >> "$GITHUB_PATH"
           pnpm install --frozen-lockfile
           pnpm exec playwright install --with-deps chromium
       - name: Run the Phase 01 verifier
