@@ -63,3 +63,22 @@ class StarterPackagerTest(unittest.TestCase):
         nested = self.source / "nested.zip"
         self.assertNotEqual(self.pack(nested).returncode, 0)
         self.assertFalse(nested.exists())
+
+    def test_inspects_packaged_setup_entries(self):
+        target = self.root / "complete.zip"
+        self.assertEqual(self.pack(target).returncode, 0)
+        command = [sys.executable, "-B", str(PACKAGER), "--inspect", str(target)]
+        self.assertEqual(subprocess.run(command, capture_output=True).returncode, 0)
+
+        for entry in ("functions.php", "inc/setup.php"):
+            for content in (None, ""):
+                with self.subTest(entry=entry, content=content):
+                    with ZipFile(target, "w") as archive:
+                        for name in FILES:
+                            if name != entry:
+                                archive.writestr(f"starter/{name}", name)
+                            elif content is not None:
+                                archive.writestr(f"starter/{name}", content)
+                    result = subprocess.run(command, capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn(entry, result.stderr)

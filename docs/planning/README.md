@@ -6,4 +6,6 @@ Durable approved plans belong under this directory. Each plan must identify its 
 
 - [Phase 00 initialization](phase-00-initialization/implementation-plan.md) — completed foundation reconciliation, validation, and evidence set dated 2026-12-24.
 
-No active implementation plan is retained in this checkout. Use the [project-planning skill](../../.agents/skills/project-planning/SKILL.md), [Definition of Ready](../../.agents/checklists/definition-of-ready.md), and the appropriate template before adding one.
+- [Phase 02 Theme Core](phase-02-theme-core.md) — accepted contract and authorized implementation, with candidate acceptance tracked separately.
+
+Use the [project-planning skill](../../.agents/skills/project-planning/SKILL.md), [Definition of Ready](../../.agents/checklists/definition-of-ready.md), and the appropriate template before adding a plan.

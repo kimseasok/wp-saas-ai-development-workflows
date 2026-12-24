@@ -83,7 +83,7 @@ test('opens the native editor and persists a Global Styles change', async ({ pag
   expect(errors).toEqual([]);
 });
 
-test('inserts a native starter pattern and edits its heading', async ({ page }) => {
+test('publishes a native starter pattern and reopens its edited heading', async ({ page }) => {
   await page.goto('/wp-login.php');
   await page.locator('#user_login').fill('wptf-admin');
   await page.locator('#user_pass').fill(process.env.WPTF_ADMIN_SECRET);
@@ -109,4 +109,22 @@ test('inserts a native starter pattern and edits its heading', async ({ page }) 
   expect(content).toContain(heading);
   const inFrame = page.frameLocator('iframe[name="editor-canvas"]').locator('[data-type="core/heading"]').filter({ hasText: heading });
   await expect(inFrame).toBeVisible();
+
+  const postId = await page.evaluate(async () => {
+    const { dispatch, select } = window.wp.data;
+    const editor = dispatch('core/editor');
+    editor.editPost({ title: 'Starter pattern fixture', slug: 'starter-pattern-fixture', status: 'publish' });
+    await editor.savePost();
+    const saved = select('core/editor');
+    if (!saved.didPostSaveRequestSucceed() || saved.getCurrentPost().status !== 'publish') {
+      throw new Error('Native pattern publish did not complete');
+    }
+    return saved.getCurrentPostId();
+  });
+
+  await page.goto(`/wp-admin/post.php?post=${postId}&action=edit`);
+  await expect(inFrame).toBeVisible();
+  const response = await page.goto('/starter-pattern-fixture/');
+  expect(response.status()).toBe(200);
+  await expect(page.getByRole('main').getByRole('heading', { name: heading, exact: true })).toBeVisible();
 });

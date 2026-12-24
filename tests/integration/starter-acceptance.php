@@ -38,6 +38,7 @@ foreach ( array( 'intro', 'hero', 'feature-grid', 'call-to-action' ) as $slug ) 
 $styles = wp_get_global_styles();
 $check( isset( $styles['color']['background'] ) && count( WP_Theme_JSON_Resolver::get_style_variations() ) > 0, 'Global Styles and theme variation load.' );
 $check( current_theme_supports( 'wp-block-styles' ) && wp_style_is( 'wp-block-library', 'registered' ), 'Native block asset and theme support are available.' );
+$check( 10 === has_action( 'after_setup_theme', '\\WpThemeFactory\\Starter\\enable_block_styles' ), 'Starter registers the existing block style callback at priority 10.' );
 $check( array() === get_option( 'active_plugins' ), 'The starter operates without a companion plugin.' );
 $check( get_user_by( 'login', 'wptf-admin' ) instanceof WP_User, 'The seeded local administrator is available after repeated initialization.' );
 foreach ( array( 'wptf-home', 'wptf-about', 'wptf-contact', 'wptf-blog', 'wptf-post-one', 'wptf-post-two' ) as $slug ) {

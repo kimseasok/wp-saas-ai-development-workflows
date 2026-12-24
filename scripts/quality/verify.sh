@@ -16,6 +16,7 @@ lint() {
     pnpm exec stylelint --stdin --stdin-filename style.css < "$generated/theme/style.css"
     python3 -B tools/packager/pack-starter.py "$generated/theme" "$generated/starter.zip"
     bash .agents/scripts/verify-release.sh "$generated/starter.zip" --version 0.1.0
+    python3 -B tools/packager/pack-starter.py --inspect "$generated/starter.zip"
   )
 }
 

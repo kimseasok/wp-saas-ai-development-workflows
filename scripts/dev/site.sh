@@ -59,6 +59,7 @@ initialize() {
       zip="$scratch/starter.zip"
       python3 -B tools/packager/pack-starter.py "$scratch/theme" "$zip"
       bash .agents/scripts/verify-release.sh "$zip"
+      python3 -B tools/packager/pack-starter.py --inspect "$zip"
       if [[ "$project" == wptf-test-* ]]; then
         mkdir -p artifacts/phase-01-remediation/candidates
         cp -- "$zip" "artifacts/phase-01-remediation/candidates/$project.zip"
@@ -128,6 +129,7 @@ case "${1:-}" in
     [[ $(wp post get "$fixture_id" --field=post_excerpt) == 'Disposable preservation probe' ]]
     printf 'Verified fixture identity and edited content after restart and repeated setup\n'
     if [[ $mode != test-e2e ]]; then
+      compose exec -T -w /var/www/html wordpress php < "$root/tests/integration/starter-setup-lifecycle.php"
       wp_file "$root/tests/integration/starter-acceptance.php" eval-file /tmp/wptf-input.php
       mail_binding=$(compose port mailpit 8025)
       [[ "$mail_binding" =~ ^127\.0\.0\.1:[0-9]+$ ]]

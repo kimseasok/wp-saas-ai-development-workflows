@@ -9,6 +9,14 @@ const source = path => readFile(new URL(path, import.meta.url), 'utf8');
 async function build(configPath, output) {
   const config = await readStarterConfig(configPath);
   const wpNamespace = 'WpThemeFactory\\Starter';
+  const setupPath = '../../packages/theme-core/setup.php';
+  const setup = await source(setupPath).catch(error => {
+    throw new Error(`Cannot read Theme Core setup source ${setupPath}: ${error.message}`, { cause: error });
+  });
+  const namespaceDeclaration = /^namespace WpThemeFactory\\ThemeCore;(?=\r?$)/gm;
+  if ([...setup.matchAll(namespaceDeclaration)].length !== 1) {
+    throw new Error(`Expected exactly one Theme Core namespace declaration in ${setupPath}`);
+  }
   const themeJson = makeThemeJson(config.tokens);
   themeJson.settings.typography = {
     fontFamilies: [{ slug: 'system', name: 'System', fontFamily: 'system-ui, sans-serif' }],
@@ -37,18 +45,16 @@ Text Domain: ${config.slug}
     'functions.php': `<?php
 /**
  * Starter theme setup.
-   *
-   * @package WpThemeFactory
+ *
+ * @package WpThemeFactory
  */
 
 defined( 'ABSPATH' ) || exit;
 
 require_once __DIR__ . '/inc/setup.php';
-add_action( 'after_setup_theme', '\\${wpNamespace}\\enable_block_styles' );
+\\${wpNamespace}\\register_theme_setup();
 `,
-    'inc/setup.php': (await source('../../packages/theme-core/setup.php')).replace(
-      'namespace WpThemeFactory\\ThemeCore;', `namespace ${wpNamespace};`,
-    ),
+    'inc/setup.php': setup.replace(namespaceDeclaration, `namespace ${wpNamespace};`),
     'templates/index.html': (await source('../../packages/template-library/index.html')) + '\n<!-- wp:template-part {"slug":"footer","tagName":"footer"} /-->\n',
     'parts/header.html': await source('../../packages/template-library/header.html'),
     ...starterViews,
