@@ -1,0 +1,112 @@
+import { expect, test } from '@playwright/test';
+
+test.beforeEach(() => {
+  if (!/^http:\/\/127\.0\.0\.1:[0-9]+$/.test(process.env.WPTF_TEST_URL ?? '') ||
+      !/^wptf-test-[a-z0-9]{8}$/.test(process.env.WPTF_TEST_RUN_ID ?? '') ||
+      !/^[a-f0-9]{48}$/.test(process.env.WPTF_ADMIN_SECRET ?? '')) {
+    throw new Error('Run this suite through the disposable site wrapper.');
+  }
+});
+
+const routes = [
+  ['/', 'Starter home', 200],
+  ['/wptf-about/', 'Starter about', 200],
+  ['/wptf-contact/', 'Starter contact', 200],
+  ['/wptf-blog/', 'Starter post one', 200],
+  ['/wptf-post-one/', 'Starter post one', 200],
+  ['/category/wptf-news/', 'Starter post one', 200],
+  ['/?s=sample', 'Starter post one', 200],
+  ['/wptf-missing-route/', 'Page not found', 404],
+];
+
+for (const [route, text, status] of routes) {
+  test(`renders ${route} on desktop and mobile`, async ({ page }, testInfo) => {
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      const response = await page.goto(route);
+      expect(response.status()).toBe(status);
+      await expect(page.getByRole('main')).toContainText(text);
+      await expect(page.getByRole('banner')).toBeVisible();
+      await expect(page.getByRole('contentinfo')).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      if (route === '/') {
+        const destination = testInfo.outputPath(`home-${width}.png`);
+        await page.screenshot({ path: destination });
+        await testInfo.attach(`Homepage at ${width}px`, { path: destination, contentType: 'image/png' });
+        await page.keyboard.press('Tab');
+        const skip = page.getByRole('link', { name: 'Skip to content' });
+        await expect(skip).toBeFocused();
+        await expect(skip).toBeInViewport();
+      }
+    }
+    expect(errors).toEqual([]);
+  });
+}
+
+test('opens the native editor and persists a Global Styles change', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/wp-login.php');
+  await page.locator('#user_login').fill('wptf-admin');
+  await page.locator('#user_pass').fill(process.env.WPTF_ADMIN_SECRET);
+  await page.locator('#wp-submit').click();
+  await expect(page).toHaveURL(/\/wp-admin\//);
+  await page.goto('/wp-admin/site-editor.php?p=%2Fwp_template%2Fstarter%2F%2Fpage&canvas=edit');
+  const canvas = page.frameLocator('iframe[name="editor-canvas"]');
+  await expect(canvas.locator('main')).toBeVisible({ timeout: 30_000 });
+  await expect(canvas.locator('[data-type="core/post-content"]')).toBeVisible();
+
+  const color = '#e4efe8';
+  await page.evaluate(async value => {
+    const { apiFetch } = window.wp;
+    const [theme] = await apiFetch({ path: '/wp/v2/themes?status=active' });
+    const url = theme?._links?.['wp:user-global-styles']?.[0]?.href;
+    if (!url || new URL(url).origin !== location.origin) throw new Error('No editable local Global Styles record');
+    const data = await apiFetch({ url });
+    await apiFetch({ url, method: 'POST', data: {
+      settings: data.settings,
+      styles: { ...data.styles, color: { ...data.styles?.color, background: value } },
+    } });
+  }, color);
+  await page.reload();
+  await expect(canvas.locator('main')).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => page.evaluate(async () => {
+    const { apiFetch } = window.wp;
+    const [theme] = await apiFetch({ path: '/wp/v2/themes?status=active' });
+    const url = theme._links['wp:user-global-styles'][0].href;
+    return (await apiFetch({ url })).styles.color.background;
+  })).toBe(color);
+  await page.goto('/');
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(228, 239, 232)');
+  expect(errors).toEqual([]);
+});
+
+test('inserts a native starter pattern and edits its heading', async ({ page }) => {
+  await page.goto('/wp-login.php');
+  await page.locator('#user_login').fill('wptf-admin');
+  await page.locator('#user_pass').fill(process.env.WPTF_ADMIN_SECRET);
+  await page.locator('#wp-submit').click();
+  await expect(page).toHaveURL(/\/wp-admin\//);
+  await page.goto('/wp-admin/post-new.php?post_type=page');
+  await expect.poll(() => page.evaluate(() => Boolean(window.wp?.data?.select('core/block-editor')?.getSettings()))).toBe(true);
+  const heading = 'Remediation pattern heading';
+  const content = await page.evaluate(async value => {
+    const { apiFetch, blocks, data } = window.wp;
+    const patterns = await apiFetch({ path: '/wp/v2/block-patterns/patterns' });
+    const pattern = patterns.find(candidate => candidate.name === 'starter/hero');
+    if (!pattern) throw new Error('Starter hero is absent from the native pattern registry');
+    const parsed = blocks.parse(pattern.content);
+    const [hero] = parsed;
+    const heading = hero?.innerBlocks.find(block => block.name === 'core/heading');
+    if (!heading || !hero.isValid || !heading.isValid) throw new Error('The pattern is not editable native markup');
+    const editor = data.dispatch('core/block-editor');
+    editor.insertBlocks(parsed);
+    editor.updateBlockAttributes(heading.clientId, { content: value });
+    return blocks.serialize(data.select('core/block-editor').getBlocks());
+  }, heading);
+  expect(content).toContain(heading);
+  const inFrame = page.frameLocator('iframe[name="editor-canvas"]').locator('[data-type="core/heading"]').filter({ hasText: heading });
+  await expect(inFrame).toBeVisible();
+});

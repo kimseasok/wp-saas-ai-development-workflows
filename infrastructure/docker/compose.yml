@@ -1,0 +1,62 @@
+name: wp-saas-phase01
+
+services:
+  db:
+    image: docker.io/library/mariadb:10.11@sha256:c337adf7a93246ddfda55015e45c8c7a0c7cb04674e4fcde7f8c471dd4f1cf71
+    environment:
+      MARIADB_DATABASE: wordpress
+      MARIADB_USER: wordpress
+      MARIADB_PASSWORD: ${WPTF_DB_SECRET:?set WPTF_DB_SECRET}
+      MARIADB_ROOT_PASSWORD: ${WPTF_DB_ROOT_SECRET:?set WPTF_DB_ROOT_SECRET}
+    volumes:
+      - database:/var/lib/mysql
+    healthcheck:
+      test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
+      interval: 2s
+      timeout: 4s
+      retries: 45
+
+  wordpress:
+    image: docker.io/library/wordpress:7.2.0-php8.5-apache@sha256:d010d86f6888f30257e8dc9c296b3337e82f674fd9073ec771f6378514a9bdc6
+    depends_on:
+      db:
+        condition: service_healthy
+    environment: &wordpress-environment
+      WORDPRESS_DB_HOST: db
+      WORDPRESS_DB_NAME: wordpress
+      WORDPRESS_DB_USER: wordpress
+      WORDPRESS_DB_PASSWORD: ${WPTF_DB_SECRET:?set WPTF_DB_SECRET}
+    ports:
+      - '127.0.0.1:${WPTF_PORT:-8088}:80'
+    volumes:
+      - site:/var/www/html
+      - ../wordpress/local-mail.php:/var/www/html/wp-content/mu-plugins/wptf-local-mail.php:ro
+    healthcheck:
+      test: [CMD, php, -r, 'exit(@file_get_contents("http://127.0.0.1/wp-includes/js/jquery/jquery.min.js") === false ? 1 : 0);']
+      interval: 2s
+      timeout: 4s
+      retries: 45
+
+  cli:
+    image: docker.io/library/wordpress:cli-3.0.1-php8.5@sha256:dad6b68666e92fc17b28ea4ac87f5385f60c9a5904e79c8f5340e1051145755f
+    profiles: [tools]
+    depends_on:
+      wordpress:
+        condition: service_healthy
+    user: '33:33'
+    environment:
+      <<: *wordpress-environment
+      HOME: /tmp
+      WPTF_ADMIN_SECRET: ${WPTF_ADMIN_SECRET:-}
+    volumes:
+      - site:/var/www/html
+      - ../wordpress/local-mail.php:/var/www/html/wp-content/mu-plugins/wptf-local-mail.php:ro
+
+  mailpit:
+    image: docker.io/axllent/mailpit:v1.28.4@sha256:c6cf0b06eb516a0b80a8a5251f945c131e6beb8396112964404f62856487f5bd
+    ports:
+      - '127.0.0.1:${WPTF_MAIL_PORT:-8025}:8025'
+
+volumes:
+  database:
+  site:

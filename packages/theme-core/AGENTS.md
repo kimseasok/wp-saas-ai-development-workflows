@@ -1,0 +1,4 @@
+# Theme Core Instructions
+
+Own reusable WordPress theme bootstrap, theme supports, asset registration, and presentation helpers. MAY depend on shared-utils. MUST NOT contain business data, product branding, generated theme files, or plugin-only behavior. For the starter baseline use the PHP namespace `WpThemeFactory\ThemeCore` and reserve `wptf_` for project-specific PHP identifiers that cannot be namespaced. Use the starter text domain for product strings and the retained internal-to-generated naming contract from [ADR-0011](../../docs/adr/0011-phase-01-starter-baseline.md). Apply theme-development with create-framework for shared contracts or fix-bug for defects. Require PHP unit and WordPress integration coverage, clean theme-consumer verification, and public contract documentation. Accept only native-API behavior with a standalone theme runtime.
+

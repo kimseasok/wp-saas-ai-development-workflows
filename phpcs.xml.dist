@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<ruleset name="Starter WordPress standards">
+  <file>packages/theme-core</file>
+  <file>infrastructure/wordpress</file>
+  <file>tests/integration/starter-acceptance.php</file>
+  <rule ref="WordPress" />
+  <rule ref="WordPress.WP.I18n"><properties><property name="text_domain" type="array"><element value="starter" /></property></properties></rule>
+</ruleset>

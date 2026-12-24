@@ -1,0 +1,9 @@
+{
+  "formatVersion": 1,
+  "slug": "starter",
+  "name": "Starter",
+  "version": "0.1.0",
+  "tokens": { "surface": "#fff5e7", "text": "#372919", "accent": "#783b17" },
+  "templates": ["index"],
+  "patterns": ["intro"]
+}

@@ -1,0 +1,9 @@
+parameters:
+    level: 5
+    paths:
+        - packages/theme-core
+        - infrastructure/wordpress
+    scanFiles:
+        - vendor/php-stubs/wordpress-stubs/wordpress-stubs.php
+        - vendor/php-stubs/wp-cli-stubs/wp-cli-stubs.php
+    tmpDir: .cache/phpstan

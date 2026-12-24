@@ -1,0 +1,47 @@
+name: Phase 01 verification
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.21.1
+      - uses: shivammathur/setup-php@bf6b4fbd49ca58e4608c9c89fba0b8d90bd2a39f # 2.35.5
+        with:
+          php-version: '8.3'
+          tools: composer:v2
+          extensions: dom, mbstring, xml, xmlwriter, mysqli
+          coverage: none
+      - name: Prepare verification tools
+        run: |
+          npm install --global pnpm@10.34.7
+          python3 -m venv .venv
+          .venv/bin/pip install 'PyYAML==6.0.2'
+          printf '%s\n' "$PWD/.venv/bin" >> "$GITHUB_PATH"
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+      - name: Run the Phase 01 verifier
+        run: |
+          set -o pipefail
+          mkdir -p artifacts/phase-01-remediation
+          make verify 2>&1 | tee artifacts/phase-01-remediation/ci-verify.log
+      - name: Retain test evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: phase-01-verification
+          path: |
+            artifacts/phase-01-remediation/ci-verify.log
+            artifacts/phase-01-remediation/playwright-*/
+          if-no-files-found: ignore

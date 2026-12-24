@@ -1,0 +1,18 @@
+.PHONY: setup up down restart status logs init seed lint analyze test test-unit test-integration test-e2e verify
+
+setup:
+	composer install --no-interaction --prefer-dist
+	pnpm install --frozen-lockfile
+	pnpm exec playwright install chromium
+
+up down restart status logs init seed test-integration test-e2e:
+	bash scripts/dev/site.sh $@
+
+lint analyze verify:
+	bash scripts/quality/verify.sh $@
+
+test-unit:
+	bash scripts/quality/verify.sh unit
+
+test: test-unit
+	bash scripts/dev/site.sh test-runtime
