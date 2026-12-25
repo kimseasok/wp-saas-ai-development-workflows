@@ -1,6 +1,7 @@
 .PHONY: setup up down restart status logs init seed lint analyze test test-unit test-integration test-e2e verify
 
 setup:
+	node tools/validator/provision-theme-schema.mjs
 	composer install --no-interaction --prefer-dist
 	pnpm install --frozen-lockfile
 	pnpm exec playwright install chromium

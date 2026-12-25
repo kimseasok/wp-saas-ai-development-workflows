@@ -63,3 +63,32 @@ test('starter rejects unavailable setup source and ambiguous namespace declarati
     await rm(scratch, { force: true, recursive: true });
   }
 });
+
+test('both starter configurations produce deterministic distinct archives and a common variation', async () => {
+  const scratch = await mkdtemp(join(tmpdir(), 'wptf-design-archives-'));
+  try {
+    const archives = [];
+    let variation;
+    for (const [variant, surface] of [['starter', '#ffffff'], ['starter-warm', '#fff5e7']]) {
+      const repeats = [];
+      for (let index = 0; index < 2; index += 1) {
+        const directory = join(scratch, `${variant}-${index}`);
+        const zip = `${directory}.zip`;
+        execFileSync(process.execPath, ['tools/builder/build-starter.mjs', `themes/starter/${variant}.json`, directory]);
+        execFileSync('python3', ['-B', 'tools/packager/pack-starter.py', directory, zip]);
+        repeats.push(await readFile(zip));
+        const base = JSON.parse(await readFile(join(directory, 'theme.json'), 'utf8'));
+        assert.equal(base.settings.color.palette[0].color, surface);
+        const alternate = await readFile(join(directory, 'styles/alternate.json'), 'utf8');
+        assert.equal(JSON.parse(alternate).settings.color.palette[0].color, '#fcf2df');
+        variation ??= alternate;
+        assert.equal(alternate, variation);
+      }
+      assert.deepEqual(repeats[0], repeats[1]);
+      archives.push(repeats[0]);
+    }
+    assert.notDeepEqual(archives[0], archives[1]);
+  } finally {
+    await rm(scratch, { force: true, recursive: true });
+  }
+});

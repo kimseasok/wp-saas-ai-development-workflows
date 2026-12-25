@@ -9,6 +9,17 @@ import { readStarterConfig } from '../../tools/validator/validate-starter.mjs';
 const fixture = name => new URL(`../../themes/starter/${name}`, import.meta.url);
 const base = JSON.parse(await readFile(fixture('starter.json'), 'utf8'));
 
+test('starter v1 preserves JSON.parse duplicate raw key behavior', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'wptf-config-'));
+  try {
+    const path = join(folder, 'duplicate.json');
+    await writeFile(path, JSON.stringify(base).replace('"tokens":{}', '"tokens":{"accent":null,"accent":"#783b17"}'));
+    assert.equal((await readStarterConfig(path)).tokens.accent, '#783b17');
+  } finally {
+    await rm(folder, { recursive: true });
+  }
+});
+
 test('defaults and warm overrides produce separate palettes without changing defaults', async () => {
   const standard = await readStarterConfig(fixture('starter.json'));
   const warm = await readStarterConfig(fixture('starter-warm.json'));

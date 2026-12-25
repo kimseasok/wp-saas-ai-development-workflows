@@ -31,6 +31,7 @@ case "${1:-}" in
   analyze) vendor/bin/phpstan analyse --no-progress ;;
   unit) unit ;;
   verify)
+    node tools/validator/provision-theme-schema.mjs
     composer validate --no-check-publish
     composer install --no-interaction --prefer-dist
     composer check-platform-reqs

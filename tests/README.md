@@ -1,6 +1,6 @@
 # Tests
 
-From the repository root, run `make setup` to install locked Composer and pnpm dependencies and the Chromium build selected by Playwright. Docker Engine, Compose, OpenSSL, Python with PyYAML, Node 22.21.1, pnpm 10.34.7, and PHP 8.3 through 8.5 with PHPUnit's required extensions are used by the local workflow. If Chromium reports missing system libraries, install the dependencies described by Playwright or use a compatible installed Chrome with `WPTF_BROWSER_CHANNEL=chrome`.
+From the repository root, run `make setup` to provision the checksum-pinned WordPress schema in `.cache/`, install locked Composer and pnpm dependencies, and install the Chromium build selected by Playwright. Docker Engine, Compose, OpenSSL, Python with PyYAML, Node 22.21.1, pnpm 10.34.7, and PHP 8.3 through 8.5 with PHPUnit's required extensions are used by the local workflow. If Chromium reports missing system libraries, install the dependencies described by Playwright or use a compatible installed Chrome with `WPTF_BROWSER_CHANNEL=chrome`.
 
 | Command | Coverage and side effects |
 |---|---|
@@ -12,4 +12,6 @@ From the repository root, run `make setup` to install locked Composer and pnpm d
 | `make verify` | Validates and installs the locks, runs lint, analysis and unit checks, then runs both runtime layers. A failed command returns nonzero. |
 
 Use the wrappers for runtime tests. They create and remove an isolated `wptf-test-*` project and publish only on loopback. JUnit and failure screenshots are written under ignored `artifacts/phase-01-remediation/`. GitHub Actions uses the same verifier. Review the [remediation evidence](../docs/qa/phase-01-remediation/README.md) for the latest recorded results.
+
+For exact archive acceptance, run `bash tests/integration/verify-starter-zip.sh ZIP SHA256`. To exercise an upgrade on the same isolated WordPress installation, append `PHASE02_ZIP PHASE02_SHA256`. The upgrade fixture saves a native Global Styles record and publishes a preset-bearing block on the baseline, then installs the successor and checks the retained state and frontend before running the browser suite.
 

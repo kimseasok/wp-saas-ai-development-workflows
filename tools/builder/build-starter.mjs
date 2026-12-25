@@ -1,7 +1,9 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { makeThemeJson } from '../../packages/design-system/tokens.mjs';
+import { makeBaseThemeJson, makeStyleVariation } from '../../packages/design-system/tokens.mjs';
 import { readStarterConfig } from '../validator/validate-starter.mjs';
+import { validateThemeDocument } from '../validator/wordpress-theme-schema.mjs';
+import { alternateStyle } from '../../themes/starter/style-variation.mjs';
 import { renderStarterPattern, starterPatterns, starterViews } from '../../themes/starter/composition.mjs';
 
 const source = path => readFile(new URL(path, import.meta.url), 'utf8');
@@ -17,20 +19,14 @@ async function build(configPath, output) {
   if ([...setup.matchAll(namespaceDeclaration)].length !== 1) {
     throw new Error(`Expected exactly one Theme Core namespace declaration in ${setupPath}`);
   }
-  const themeJson = makeThemeJson(config.tokens);
-  themeJson.settings.typography = {
-    fontFamilies: [{ slug: 'system', name: 'System', fontFamily: 'system-ui, sans-serif' }],
-  };
-  themeJson.styles.typography = { fontFamily: 'var:preset|font-family|system', lineHeight: '1.6' };
-  themeJson.styles.elements.heading = { typography: { lineHeight: '1.2' } };
-  themeJson.styles.elements.button = {
-    color: { background: 'var:preset|color|accent', text: 'var:preset|color|surface' },
-  };
+  const themeJson = makeBaseThemeJson(config.tokens);
   themeJson.templateParts = [
     { name: 'header', title: 'Header', area: 'header' },
     { name: 'footer', title: 'Footer', area: 'footer' },
   ];
-  const alternate = makeThemeJson({ surface: '#fcf2df', text: '#29241b', accent: '#684726' });
+  const alternate = makeStyleVariation(config.tokens, alternateStyle);
+  await validateThemeDocument('theme.json', themeJson);
+  await validateThemeDocument('styles/alternate.json', alternate);
   const files = {
     'style.css': `/*
 Theme Name: ${config.name}
@@ -41,7 +37,7 @@ Requires PHP: 8.5
 Text Domain: ${config.slug}
 */\n`,
     'theme.json': JSON.stringify(themeJson, null, 2) + '\n',
-    'styles/alternate.json': JSON.stringify({ ...alternate, title: 'Warm' }, null, 2) + '\n',
+    'styles/alternate.json': JSON.stringify(alternate, null, 2) + '\n',
     'functions.php': `<?php
 /**
  * Starter theme setup.

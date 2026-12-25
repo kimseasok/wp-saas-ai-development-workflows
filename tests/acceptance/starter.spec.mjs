@@ -8,6 +8,17 @@ test.beforeEach(() => {
   }
 });
 
+async function logInToFixture(page) {
+  await page.goto('/wp-login.php');
+  // The stock login page can refocus its username field after loading.
+  await page.locator('#loginform').evaluate((form, password) => {
+    form.elements.namedItem('log').value = 'wptf-admin';
+    form.elements.namedItem('pwd').value = password;
+  }, process.env.WPTF_ADMIN_SECRET);
+  await page.locator('#wp-submit').click();
+  await expect(page).toHaveURL(/\/wp-admin\//);
+}
+
 const routes = [
   ['/', 'Starter home', 200],
   ['/wptf-about/', 'Starter about', 200],
@@ -47,12 +58,11 @@ for (const [route, text, status] of routes) {
 
 test('opens the native editor and persists a Global Styles change', async ({ page }) => {
   const errors = [];
-  page.on('pageerror', error => errors.push(error.message));
-  await page.goto('/wp-login.php');
-  await page.locator('#user_login').fill('wptf-admin');
-  await page.locator('#user_pass').fill(process.env.WPTF_ADMIN_SECRET);
-  await page.locator('#wp-submit').click();
-  await expect(page).toHaveURL(/\/wp-admin\//);
+  const watchScriptErrors = (target, label) => {
+    target.on('pageerror', error => errors.push(`${label}: ${error.stack ?? error.message}`));
+  };
+  watchScriptErrors(page, 'initial editor');
+  await logInToFixture(page);
   await page.goto('/wp-admin/site-editor.php?p=%2Fwp_template%2Fstarter%2F%2Fpage&canvas=edit');
   const canvas = page.frameLocator('iframe[name="editor-canvas"]');
   await expect(canvas.locator('main')).toBeVisible({ timeout: 30_000 });
@@ -70,27 +80,34 @@ test('opens the native editor and persists a Global Styles change', async ({ pag
       styles: { ...data.styles, color: { ...data.styles?.color, background: value } },
     } });
   }, color);
-  await page.reload();
-  await expect(canvas.locator('main')).toBeVisible({ timeout: 30_000 });
-  await expect.poll(() => page.evaluate(async () => {
+  const reopened = await page.context().newPage();
+  watchScriptErrors(reopened, 'reopened editor');
+  await reopened.goto(page.url());
+  const reopenedCanvas = reopened.frameLocator('iframe[name="editor-canvas"]');
+  await expect(reopenedCanvas.locator('main')).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => reopenedCanvas.locator('html').evaluate(html => html.ownerDocument.readyState)).toBe('complete');
+  await expect.poll(() => reopened.evaluate(async () => {
     const { apiFetch } = window.wp;
     const [theme] = await apiFetch({ path: '/wp/v2/themes?status=active' });
     const url = theme._links['wp:user-global-styles'][0].href;
     return (await apiFetch({ url })).styles.color.background;
   })).toBe(color);
-  await page.goto('/');
-  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(228, 239, 232)');
+  const frontend = await page.context().newPage();
+  watchScriptErrors(frontend, 'frontend');
+  await frontend.goto('/');
+  await expect(frontend.locator('body')).toHaveCSS('background-color', 'rgb(228, 239, 232)');
   expect(errors).toEqual([]);
 });
 
 test('publishes a native starter pattern and reopens its edited heading', async ({ page }) => {
-  await page.goto('/wp-login.php');
-  await page.locator('#user_login').fill('wptf-admin');
-  await page.locator('#user_pass').fill(process.env.WPTF_ADMIN_SECRET);
-  await page.locator('#wp-submit').click();
-  await expect(page).toHaveURL(/\/wp-admin\//);
+  await logInToFixture(page);
   await page.goto('/wp-admin/post-new.php?post_type=page');
-  await expect.poll(() => page.evaluate(() => Boolean(window.wp?.data?.select('core/block-editor')?.getSettings()))).toBe(true);
+  await expect.poll(() => page.evaluate(() => {
+    const { blocks, data } = window.wp ?? {};
+    return Boolean(data?.select('core/block-editor')?.getSettings() &&
+      blocks?.getBlockType('core/group') && blocks.getBlockType('core/heading') &&
+      blocks.getBlockType('core/paragraph'));
+  })).toBe(true);
   const heading = 'Remediation pattern heading';
   const content = await page.evaluate(async value => {
     const { apiFetch, blocks, data } = window.wp;
@@ -127,4 +144,54 @@ test('publishes a native starter pattern and reopens its edited heading', async 
   const response = await page.goto('/starter-pattern-fixture/');
   expect(response.status()).toBe(200);
   await expect(page.getByRole('main').getByRole('heading', { name: heading, exact: true })).toBeVisible();
+});
+
+test('applies and persists the native Warm style variation', async ({ page }) => {
+  await logInToFixture(page);
+  await page.goto('/wp-admin/site-editor.php?p=%2Fstyles');
+  await page.getByRole('button', { name: 'Browse styles', exact: true }).waitFor();
+  await page.evaluate(async () => {
+    const { apiFetch } = window.wp;
+    const [theme] = await apiFetch({ path: '/wp/v2/themes?status=active' });
+    const url = theme._links['wp:user-global-styles'][0].href;
+    await apiFetch({ url, method: 'POST', data: { settings: {}, styles: {} } });
+    const fresh = await apiFetch({ url });
+    if (Object.keys(fresh.settings ?? {}).length || Object.keys(fresh.styles ?? {}).length) {
+      throw new Error('Expected fresh Global Styles before selecting the variation');
+    }
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Browse styles', exact: true }).click();
+  await page.getByRole('button', { name: 'Warm', exact: true }).click();
+  await page.getByRole('button', { name: /Review 1 change/ }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => page.evaluate(async () => {
+    const { apiFetch } = window.wp;
+    const [theme] = await apiFetch({ path: '/wp/v2/themes?status=active' });
+    const url = theme._links['wp:user-global-styles'][0].href;
+    const data = await apiFetch({ url });
+    const palette = data.settings?.color?.palette;
+    const presets = Array.isArray(palette) ? palette : Object.values(palette ?? {}).flat();
+    return presets.find(entry => entry.slug === 'surface')?.color;
+  })).toBe('#fcf2df');
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Saved', exact: true })).toBeVisible();
+  await page.goto('/wp-admin/site-editor.php?p=%2Fwp_template%2Fstarter%2F%2Fpage&canvas=edit');
+  const canvas = page.frameLocator('iframe[name="editor-canvas"]');
+  const frontend = await page.context().newPage();
+  await frontend.goto('/');
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await frontend.setViewportSize({ width, height: 900 });
+    for (const surface of [canvas, frontend]) {
+      const body = surface.locator('body');
+      await expect(body).toHaveCSS('background-color', 'rgb(252, 242, 223)');
+      await expect(body).toHaveCSS('--wp--style--global--content-size', '42rem');
+      await expect(body).toHaveCSS('font-family', 'system-ui, sans-serif');
+      await expect.poll(() => surface.locator('main').evaluate(main => {
+        const { width: renderedWidth } = main.getBoundingClientRect();
+        return renderedWidth > 0 && renderedWidth <= main.ownerDocument.documentElement.clientWidth;
+      })).toBe(true);
+    }
+  }
 });

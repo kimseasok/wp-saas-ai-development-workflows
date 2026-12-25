@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# != 2 || ! -r $1 || ! $2 =~ ^[0-9a-f]{64}$ ]]; then
-  printf 'Usage: bash tests/integration/verify-starter-zip.sh ZIP SHA256\n' >&2
+if [[ ( $# != 2 && $# != 4 ) || ! -r $1 || ! $2 =~ ^[0-9a-f]{64}$ ]]; then
+  printf 'Usage: bash tests/integration/verify-starter-zip.sh ZIP SHA256 [PHASE02_ZIP PHASE02_SHA256]\n' >&2
   exit 2
 fi
 archive=$(realpath -- "$1")
 digest=$2
+if [[ $# == 4 ]]; then
+  [[ -r $3 && $4 =~ ^[0-9a-f]{64}$ ]]
+  baseline=$(realpath -- "$3")
+  baseline_digest=$4
+fi
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 bash .agents/scripts/verify-release.sh "$archive" --checksum "$digest"
 python3 -B tools/packager/pack-starter.py --inspect "$archive"
@@ -38,6 +43,29 @@ compose() {
 }
 cli() { compose run --rm --no-deps -T cli "$@"; }
 wp() { cli wp "$@"; }
+install_zip() {
+  cli sh -ec 'cat > /tmp/starter.zip; printf "%s  %s\n" "$1" /tmp/starter.zip | sha256sum -c -; shift; wp theme install /tmp/starter.zip "$@"' sh "$2" "${@:3}" < "$1"
+}
+upgrade_fixture() {
+  cli sh -ec 'cat > /tmp/design-upgrade.php; wp eval-file /tmp/design-upgrade.php "$1"' sh "$1" < tests/integration/starter-design-upgrade.php
+  node --input-type=module <<'JAVASCRIPT'
+import { chromium, expect } from '@playwright/test';
+
+const browser = await chromium.launch(process.env.WPTF_BROWSER_CHANNEL ? { channel: process.env.WPTF_BROWSER_CHANNEL } : {});
+try {
+  const page = await browser.newPage();
+  const response = await page.goto(`${process.env.WPTF_TEST_URL}/wptf-design-upgrade/`);
+  expect(response.status()).toBe(200);
+  const block = page.getByText('Preset upgrade fixture', { exact: true });
+  await expect(block).toHaveClass(/\bhas-accent-color\b/);
+  await expect(block).toHaveCSS('color', 'rgb(23, 72, 125)');
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(216, 236, 229)');
+} finally {
+  await browser.close();
+}
+JAVASCRIPT
+  printf 'PASSED: frontend retained the saved background and accent-bearing block (%s)\n' "$1"
+}
 trap 'result=$?; compose down --volumes || result=1; rm -f -- "$override"; rmdir -- "$scratch" || result=1; exit "$result"' EXIT
 
 printf 'Starting stock WordPress project %s\n' "$project"
@@ -56,9 +84,16 @@ cli sh -ec 'install_option=admin_password; wp "$@" "--$install_option=$WPTF_ADMI
   core install --url="$WPTF_TEST_URL" --title='Starter development' \
   --admin_user=wptf-admin --admin_email=admin@example.invalid --skip-email
 wp rewrite structure '/%postname%/'
-cli sh -ec 'cat > /tmp/starter.zip; printf "%s  %s\n" "$1" /tmp/starter.zip | sha256sum -c -; wp theme install /tmp/starter.zip --activate' sh "$digest" < "$archive"
 wp option update wptf_test_run_id "$project"
 wp option update wptf_managed_site 1
+if [[ -n ${baseline:-} ]]; then
+  install_zip "$baseline" "$baseline_digest" --activate
+  upgrade_fixture prepare
+  install_zip "$archive" "$digest" --force
+  upgrade_fixture verify
+else
+  install_zip "$archive" "$digest" --activate
+fi
 cli sh -ec 'cat > /tmp/fixture.php; wp eval-file /tmp/fixture.php' < infrastructure/wordpress/seed.php
 wp eval 'if ( wp_get_mu_plugins() || get_option( "active_plugins" ) ) { WP_CLI::error( "Expected a stock site without active plugins." ); }'
 compose exec -T -w /var/www/html wordpress php < tests/integration/starter-setup-lifecycle.php
