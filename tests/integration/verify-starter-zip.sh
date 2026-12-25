@@ -137,7 +137,7 @@ fi
 if [[ $product == relayframe ]]; then
   if [[ -z ${baseline:-} ]]; then
     curl --fail --silent --show-error "$WPTF_TEST_URL/" > "$scratch/posts-front.html"
-    rg -Fq 'Hello world!' "$scratch/posts-front.html"
+    grep -Fq 'Hello world!' "$scratch/posts-front.html"
     printf 'PASSED: Relayframe posts front renders existing WordPress content before marketing page assembly.\n'
     relayframe_fixture seed
   fi
