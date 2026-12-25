@@ -5,6 +5,7 @@
   <file>tests/integration/starter-acceptance.php</file>
   <file>tests/integration/starter-design-upgrade.php</file>
   <file>tests/integration/starter-component-upgrade.php</file>
+  <file>tests/integration/relayframe.php</file>
   <rule ref="WordPress" />
   <rule ref="WordPress.WP.I18n"><properties><property name="text_domain" type="array"><element value="starter" /></property></properties></rule>
 </ruleset>

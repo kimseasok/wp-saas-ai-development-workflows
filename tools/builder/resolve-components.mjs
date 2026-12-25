@@ -1,4 +1,4 @@
-import { readFile, realpath, stat } from 'node:fs/promises';
+import { lstat, readFile, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -30,10 +30,18 @@ async function loadSource(root, entry, fail) {
       isAbsolute(entry.source) || entry.source.split(/[\\/]/).includes('..')) fail('invalid source path');
   try {
     const base = await realpath(root instanceof URL ? fileURLToPath(root) : root);
-    const path = await realpath(resolve(base, entry.source));
+    const sourcePath = resolve(base, entry.source);
+    let segmentPath = base;
+    for (const segment of relative(base, sourcePath).split(sep)) {
+      segmentPath = resolve(segmentPath, segment);
+      if ((await lstat(segmentPath)).isSymbolicLink()) {
+        throw new Error(`symlink is not allowed in catalog source path (segment ${segment})`);
+      }
+    }
+    const path = await realpath(sourcePath);
     const name = relative(base, path);
     if (!name || name === '..' || name.startsWith(`..${sep}`) || isAbsolute(name) ||
-        !(await stat(path)).isFile()) fail('source must be a regular file within its component root');
+        !(await stat(path)).isFile()) throw new Error('source must be a regular file within its component root');
     return await readFile(path, 'utf8');
   } catch (error) {
     fail(`source ${entry.source}: ${error.code ?? error.message}`);
@@ -117,7 +125,8 @@ function checkRendered(markup, entry, slug, fail) {
   }
 }
 
-export async function resolveComponents({ catalog, bindings, slug, presetSettings }) {
+export async function resolveComponents({ catalog, bindings, slug, presetSettings, additionalCore = [], customTemplates = [] }) {
+  const supportedBlocks = new Set([...core, ...additionalCore]);
   const definitions = new Map();
   for (const { root, entries } of catalog) {
     for (const entry of entries) {
@@ -126,7 +135,7 @@ export async function resolveComponents({ catalog, bindings, slug, presetSetting
       const key = `${entry.kind}/${entry.id}`;
       if (definitions.has(key)) fail('duplicate identifier');
       checkList(entry.blocks, 'blocks', fail);
-      for (const block of entry.blocks) if (!core.has(block)) fail(`unsupported native block ${block}`);
+      for (const block of entry.blocks) if (!supportedBlocks.has(block)) fail(`unsupported native block ${block}`);
       for (const field of ['parts', 'patterns', 'presets']) checkList(entry[field] ?? [], field, fail);
       if (entry.kind !== 'template' && (entry.parts?.length || entry.patterns?.length)) fail('only templates can require parts or patterns');
       if (entry.parts?.some(value => !identifier.test(value)) || entry.patterns?.some(value => !identifier.test(value))) fail('invalid dependency identifier');
@@ -139,7 +148,7 @@ export async function resolveComponents({ catalog, bindings, slug, presetSetting
     const definition = definitions.get(`${binding.kind}/${binding.id}`);
     if (!definition) throw new Error(`Component ${binding.kind}/${binding.id}: unknown selection`);
     if (typeof binding.slug !== 'string' || !(identifier.test(binding.slug) || (binding.kind === 'template' && binding.slug === '404'))) definition.fail('invalid destination slug');
-    if (binding.kind === 'template' && !['index', 'front-page', 'home', 'page', 'single', 'archive', 'search', '404'].includes(binding.slug)) {
+    if (binding.kind === 'template' && !['index', 'front-page', 'home', 'page', 'single', 'archive', 'search', '404', ...customTemplates].includes(binding.slug)) {
       definition.fail('unsupported native template destination');
     }
     const [directory, extension] = destinations[binding.kind];
@@ -151,6 +160,7 @@ export async function resolveComponents({ catalog, bindings, slug, presetSetting
     color: presetSettings.color?.palette,
     'font-family': presetSettings.typography?.fontFamilies,
     'font-size': presetSettings.typography?.fontSizes,
+    spacing: presetSettings.spacing?.spacingSizes,
   };
   const files = {};
   for (const [path, { definition, binding }] of selected) {

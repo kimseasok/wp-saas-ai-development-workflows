@@ -11,7 +11,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -48,9 +48,11 @@ jobs:
             for variant in default warm; do
               config=themes/starter/starter.json
               surface='rgb(255, 255, 255)'
+              expected=6d180026da92bb2702c07f7adddc9aeba457cf8828197f6c4d5702eb425987b7
               if [[ $variant == warm ]]; then
                 config=themes/starter/starter-warm.json
                 surface='rgb(255, 245, 231)'
+                expected=38d82cea1c4cf8c50e11111ca837288b75be1ffd5713964b12f5e47c7b47df57
               fi
               archive="$evidence/starter-$variant.zip"
               for repeat in first second; do
@@ -61,6 +63,7 @@ jobs:
               cp "$scratch/$variant-first.zip" "$archive"
               sha256sum "$archive" >> "$evidence/SHA256SUMS"
               digest=$(sha256sum "$archive" | cut -d ' ' -f 1)
+              printf '%s  %s\n' "$expected" "$archive" | sha256sum -c -
               WPTF_EXPECT_SURFACE="$surface" bash tests/integration/verify-starter-zip.sh "$archive" "$digest"
             done
             node --input-type=module -e '
@@ -71,6 +74,7 @@ jobs:
             node tools/builder/build-starter.mjs "$scratch/empty.json" "$scratch/empty"
             python3 -B tools/packager/pack-starter.py "$scratch/empty" "$scratch/empty.zip"
             digest=$(sha256sum "$scratch/empty.zip" | cut -d ' ' -f 1)
+            printf '%s  %s\n' ea0d2614cb1b772320fa0f3ed6275eae40cf51f94375a3541338e0677b8ee56e "$scratch/empty.zip" | sha256sum -c -
             WPTF_EXPECT_INTRO=0 bash tests/integration/verify-starter-zip.sh "$scratch/empty.zip" "$digest"
 
             phase03_commit=102ddbcab8d6ae501f910a3c2174d372295cd569
@@ -91,6 +95,11 @@ jobs:
             WPTF_EXPECT_SURFACE='rgb(255, 255, 255)' bash tests/integration/verify-starter-zip.sh \
               "$archive" "$digest" "$scratch/phase03.zip" "$phase03_digest"
           } 2>&1 | tee "$evidence/ci-stock.log"
+      - name: Verify Relayframe internal prototype
+        run: |
+          set -o pipefail
+          mkdir -p artifacts/phase-05-first-saas-theme
+          make verify-relayframe 2>&1 | tee artifacts/phase-05-first-saas-theme/ci-relayframe.log
       - name: Retain test evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -100,4 +109,5 @@ jobs:
             artifacts/phase-01-remediation/ci-verify.log
             artifacts/phase-01-remediation/playwright-*/
             artifacts/phase-04-pattern-template-libraries/
+            artifacts/phase-05-first-saas-theme/ci-relayframe.log
           if-no-files-found: ignore

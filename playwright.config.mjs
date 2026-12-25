@@ -6,6 +6,7 @@ const evidence = `artifacts/phase-01-remediation/playwright-${runId}`;
 
 export default defineConfig({
   testDir: 'tests/acceptance',
+  testIgnore: process.env.WPTF_TEST_PRODUCT === 'relayframe' ? '**/starter.spec.mjs' : '**/relayframe.spec.mjs',
   fullyParallel: false,
   workers: 1,
   timeout: 60_000,

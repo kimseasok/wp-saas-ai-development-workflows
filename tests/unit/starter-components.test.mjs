@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -75,5 +75,23 @@ test('catalog file sources cannot escape their declared roots', async () => {
   } finally {
     await rm(root, { recursive: true, force: true });
     await rm(outside, { recursive: true, force: true });
+  }
+});
+
+test('a real nested catalog source resolves and a symlinked parent does not', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'wptf-components-'));
+  try {
+    await mkdir(join(root, 'real'));
+    await writeFile(join(root, 'real', 'index.html'), '<!-- wp:paragraph --><p>Fixture</p><!-- /wp:paragraph -->');
+    await symlink('real', join(root, 'alias'), 'dir');
+    const assembleIndex = source => resolveComponents({
+      catalog: [{ root, entries: [{ id: 'index', kind: 'template', blocks: ['paragraph'], source }] }],
+      bindings: [{ kind: 'template', id: 'index', slug: 'index' }],
+      ...identity,
+    });
+    assert.match((await assembleIndex('real/index.html'))['templates/index.html'], /Fixture/);
+    await assert.rejects(assembleIndex('alias/index.html'), /Component template\/index: source alias\/index\.html:.*symlink/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });

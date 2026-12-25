@@ -1,4 +1,4 @@
-.PHONY: setup up down restart status logs init seed lint analyze test test-unit test-integration test-e2e verify
+.PHONY: setup up down restart status logs init seed lint analyze test test-unit test-integration test-e2e verify verify-relayframe
 
 setup:
 	node tools/validator/provision-theme-schema.mjs
@@ -14,6 +14,9 @@ lint analyze verify:
 
 test-unit:
 	bash scripts/quality/verify.sh unit
+
+verify-relayframe:
+	bash scripts/quality/verify.sh relayframe
 
 test: test-unit
 	bash scripts/dev/site.sh test-runtime
