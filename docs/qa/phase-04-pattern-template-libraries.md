@@ -1,10 +1,10 @@
 # Phase 04 Pattern and Template Libraries verification
 
-The maintainer accepted the initial scope in ADR-0015 and approved implementation using the existing v1 configuration. Phase 04 preserves the Phase 03 default and warm ZIPs byte for byte. Final closure requires independent QA and hosted verification of the reviewed source. [Accepted contract](../adr/0015-pattern-template-library-contract.md) · [Implementation and test plan](../planning/phase-04-pattern-template-libraries.md)
+The maintainer accepted the initial scope in ADR-0015 and approved implementation using the existing v1 configuration. Phase 04 preserves the Phase 03 default and warm ZIPs byte for byte. The reviewed source passed hosted verification. The independent reviewer issued a final **GO** on 2026-12-25. All 75 criteria passed, and Phase 04 is closed. [Accepted contract](../adr/0015-pattern-template-library-contract.md) · [Implementation and test plan](../planning/phase-04-pattern-template-libraries.md)
 
 ## Candidate and baseline
 
-Phase 03 source was GitHub commit `102ddbcab8d6ae501f910a3c2174d372295cd569`. The Phase 03 source manifest, archive digests and historical QA document hashes were verified before changing the affected sources. The Phase 04 review identifies source changes in `source-delta-paths.txt` and binds their bytes to `source-delta.sha256`. Logs and ZIPs are retained in `artifacts/phase-04-pattern-template-libraries/`. [Phase 03 disposition](phase-03-design-system.md) · [Phase 03 hosted run](https://github.com/kimseasok/wp-saas-ai-development-workflows/actions/runs/51713537658)
+Phase 03 source was GitHub commit `102ddbcab8d6ae501f910a3c2174d372295cd569`. The Phase 03 source manifest, archive digests and historical QA document hashes were verified before changing the affected sources. The Phase 04 review identifies source changes in `source-delta-paths.txt` and binds their bytes to `source-delta.sha256`, which has SHA-256 `318d131f80244db3ebafd7d8849ce027220c6499e4afcb967e1d73143a43b0be`. The exact 25-file overlay, including this report as it stood at handoff, is retained in `reviewed-source.tar.gz`. The current report adds the independent results and owner decision. Logs and ZIPs are retained in `artifacts/phase-04-pattern-template-libraries/`. [Phase 03 disposition](phase-03-design-system.md) · [Phase 03 hosted run](https://github.com/kimseasok/wp-saas-ai-development-workflows/actions/runs/51713537658)
 
 | Starter ZIP | SHA-256 | Phase 03 comparison |
 |---|---|---|
@@ -38,9 +38,30 @@ The first parallel run encountered a Docker loopback port allocation collision. 
 
 ## Review decision
 
-The author checked the plan, ADR, package guides, test commands and this report for readability and traceability. Independent review is pending.
+The existing independent reviewer passed the exact source review and repeated the clean setup, deterministic builds, both exact stock installs, empty-Intro install, exact Phase 03 upgrade, and full verifier. The independent full run passed 28 Python tests, 22 Node tests, two PHPUnit tests with three assertions, 29 live WordPress assertions, and 13 Playwright tests. Across five independent runtime runs, all 65 browser cases passed and all disposable Docker resources were removed. A deliberate syntax error in an isolated copy made the mandatory verifier fail before Docker startup. The independent logs and JUnit reports use the `independent-` prefix. No blocking local findings remain.
 
-Code review, independent QA and hosted verification are recorded separately. The maintainer authorized review by the existing independent reviewer. The handoff includes the source manifest, exact ZIPs, local run logs and the acceptance ledger. GitHub Actions on the reviewed Phase 04 candidate requires authorization to publish that source. The earlier Phase 03 run establishes the baseline.
+The author checked the plan, ADR, package guides, test commands and this report for readability and traceability. The independent reviewer passed the DOC-007 readability and evidence check for the local QA record. The maintainer initially deferred publication and later authorized the source commit and push for hosted verification. [Earlier Phase 03 run](https://github.com/kimseasok/wp-saas-ai-development-workflows/actions/runs/51713537658)
+
+## Hosted verification and closure
+
+Implementation commit [`cb0561b966b0d93b643650439191d4f163cb7207`](https://github.com/kimseasok/wp-saas-ai-development-workflows/commit/cb0561b966b0d93b643650439191d4f163cb7207) is a direct child of the verified Phase 03 baseline on `main`. The implementation tree matches the 25 reviewed paths byte for byte. The implementation commit contains the archived QA record as it stood at the independent handoff. The current report records publication and hosted verification separately. [GitHub Actions run](https://github.com/kimseasok/wp-saas-ai-development-workflows/actions/runs/51723732503)
+
+On 2026-12-25, the `Phase 01 verification` workflow passed on its first attempt for the `main` push. The required `verify` job (`159896295842`) passed tool setup, the full verifier, standalone composition and upgrade checks, evidence retention, and cleanup. [Hosted job](https://github.com/kimseasok/wp-saas-ai-development-workflows/actions/runs/51723732503/job/159896295842)
+
+| Hosted check | Result |
+|---|---|
+| Unit tests | 28 Python tests, 22 Node tests, and 2 PHPUnit tests with 3 assertions passed. |
+| WordPress | Five environments passed 144 live WordPress assertions. The unified verifier also confirmed repeat-safe hook registration and Mailpit capture. |
+| Playwright | All 65 tests passed across the unified, default, warm, empty-Intro, and upgrade runs. Five JUnit reports recorded zero failures, errors, or skips. The retained bundle contains 20 screenshot files. |
+| Quality and runtime gates | Repository baseline, PHP syntax, WordPress coding standards, JavaScript and CSS lint, PHPStan, configuration and pinned schema validation, component preflight, archive inspection, stock activation, and upgrade passed. All five environments recorded Docker cleanup. |
+
+GitHub artifact [`17824354316`](https://github.com/kimseasok/wp-saas-ai-development-workflows/actions/runs/51723732503/artifacts/17824354316) belongs to the verified implementation commit. The downloaded bundle passed ZIP integrity checks and matched GitHub's SHA-256 `ee18b088d496b4e9f49c00d108b0258f4a273ade6cd83519910824f3ae64aa79`. The retained default and warm ZIPs matched the reviewed ZIPs byte for byte and passed package inspection. The empty-Intro ZIP is a transient CI fixture. Its successful installation and expected SHA-256 `ea0d2614cb1b772320fa0f3ed6275eae40cf51f94375a3541338e0677b8ee56e` are recorded in the retained stock log. The hosted upgrade verified saved pattern-derived and preset-bearing content, Global Styles, the page template, and the header part before and after replacement.
+
+The independent reviewer verified the published tree and archived digest, parsed all JUnit reports, compared both retained ZIPs, checked the empty-Intro and upgrade logs, and issued a final **GO**. `P04-AC-12` passed. The final ledger records 48 of 48 Phase 01 criteria, five of five Phase 02 criteria, 10 of 10 Phase 03 criteria, and 12 of 12 Phase 04 criteria. No local or hosted blocking findings remain. Evidence is retained under `artifacts/phase-04-pattern-template-libraries/` in `hosted-analysis.log`, `hosted-archive-inspection.log`, `independent-hosted-source.log`, and `independent-hosted-evidence.log`.
+
+The two top-level homepage headings remain a non-blocking observation. GitHub also reported that four pinned actions targeting Node.js 20 ran under the runner's Node.js 24 compatibility policy. The project's Node.js version remained pinned to 22.21.1, and the hosted job passed.
+
+This documentation-only closure record follows the verified implementation commit. Hosted results apply to the implementation SHA. The closure record and handoff passed the baseline gates and independent DOC-007 readability and evidence review. [Phase 05 planning handoff](../planning/phase-05-readiness-handoff.md)
 
 ## Acceptance ledger
 
@@ -139,4 +160,4 @@ The original acceptance matrices define the expected results. The checks below p
 | P04-AC-09 | Double rebuild and standalone stock install | Deterministic ZIPs install without internal mounts or dependencies | Byte equality, archive integrity, standalone activation and cleanup | PASSED | archives.log, stock-default.log and stock-warm.log | None |
 | P04-AC-10 | Exact Phase 03 ZIP upgrade | Preserve native components and Global Styles | Saved identities, content hashes and computed styles checked around replacement | PASSED | upgrade.log | None |
 | P04-AC-11 | Prior acceptance reconciliation | Account for each of the 63 previous requirements | This ledger traces all 63 earlier IDs | PASSED | Phase 01 through Phase 03 entries | None |
-| P04-AC-12 | Unified verifier and GitHub Actions | Pass local gates and retain hosted evidence against reviewed source and artifacts | Hosted execution awaits source publication authorization | BLOCKED | verify.log and hosted workflow definition | Hosted authorization pending |
+| P04-AC-12 | Unified verifier and GitHub Actions | Pass local gates and retain hosted evidence against reviewed source and artifacts | The exact implementation passed hosted CI and independent artifact verification | PASSED | Hosted run 51723732503 and independent-hosted-evidence.log | None |
