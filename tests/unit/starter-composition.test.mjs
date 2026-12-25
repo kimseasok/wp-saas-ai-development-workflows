@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -35,7 +35,7 @@ test('starter build contains the native hierarchy, shared parts and style variat
   }
 });
 
-test('starter rejects unavailable setup source and ambiguous namespace declarations before writing', async () => {
+test('starter rejects invalid setup and component sources before writing', async () => {
   const scratch = await mkdtemp(join(tmpdir(), 'wptf-build-setup-'));
   const builder = join(scratch, 'tools/builder/build-starter.mjs');
   const setup = join(scratch, 'packages/theme-core/setup.php');
@@ -45,8 +45,12 @@ test('starter rejects unavailable setup source and ambiguous namespace declarati
     await mkdir(join(scratch, 'tools/builder'), { recursive: true });
     await mkdir(join(scratch, 'packages/theme-core'), { recursive: true });
     await copyFile('tools/builder/build-starter.mjs', builder);
+    await copyFile('tools/builder/resolve-components.mjs', join(scratch, 'tools/builder/resolve-components.mjs'));
     await symlink(fileURLToPath(new URL('../../tools/validator', import.meta.url)), join(scratch, 'tools/validator'), 'dir');
     await symlink(fileURLToPath(new URL('../../packages/design-system', import.meta.url)), join(scratch, 'packages/design-system'), 'dir');
+    const patterns = join(scratch, 'packages/pattern-library');
+    await cp('packages/pattern-library', patterns, { recursive: true });
+    await symlink(fileURLToPath(new URL('../../packages/template-library', import.meta.url)), join(scratch, 'packages/template-library'), 'dir');
     await symlink(fileURLToPath(new URL('../../themes', import.meta.url)), join(scratch, 'themes'), 'dir');
 
     const build = () => execFileSync(process.execPath, [builder, 'themes/starter/starter.json', output], { stdio: 'pipe' });
@@ -59,6 +63,35 @@ test('starter rejects unavailable setup source and ambiguous namespace declarati
       assert.throws(build, /exactly one.*namespace declaration/);
     }
     await assert.rejects(readdir(output), { code: 'ENOENT' });
+
+    await copyFile('packages/theme-core/setup.php', setup);
+    const intro = join(patterns, 'intro.php');
+    const originalIntro = await readFile(intro, 'utf8');
+    await rm(intro);
+    assert.throws(build, /Component pattern\/intro: source intro\.php: ENOENT/);
+    await assert.rejects(readdir(output), { code: 'ENOENT' });
+    await writeFile(intro, originalIntro.replace('Introduce the purpose', '@bad-placeholder@'));
+    assert.throws(build, /Component pattern\/intro: unresolved placeholder @bad-placeholder@/);
+    await assert.rejects(readdir(output), { code: 'ENOENT' });
+  } finally {
+    await rm(scratch, { force: true, recursive: true });
+  }
+});
+
+test('v1 empty patterns omits only intro from the packaged component set', async () => {
+  const scratch = await mkdtemp(join(tmpdir(), 'wptf-starter-no-intro-'));
+  try {
+    const config = JSON.parse(await readFile('themes/starter/starter.json', 'utf8'));
+    config.patterns = [];
+    const input = join(scratch, 'config.json');
+    const output = join(scratch, 'theme');
+    await writeFile(input, JSON.stringify(config));
+    execFileSync(process.execPath, ['tools/builder/build-starter.mjs', input, output]);
+    assert.deepEqual((await readdir(join(output, 'patterns'))).sort(), [
+      'call-to-action.php', 'feature-grid.php', 'hero.php', 'not-found.php',
+    ]);
+    assert.match(await readFile(join(output, 'templates/404.html'), 'utf8'), /"slug":"starter\/not-found"/);
+    execFileSync('python3', ['-B', 'tools/packager/pack-starter.py', output, join(scratch, 'starter.zip')]);
   } finally {
     await rm(scratch, { force: true, recursive: true });
   }

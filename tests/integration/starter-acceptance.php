@@ -31,10 +31,19 @@ foreach ( array( 'index', 'front-page', 'home', 'page', 'single', 'archive', 'se
 foreach ( array( 'header', 'footer' ) as $slug ) {
 	$check( get_block_template( 'starter//' . $slug, 'wp_template_part' ) instanceof WP_Block_Template, 'Shared part loads: ' . $slug );
 }
-foreach ( array( 'intro', 'hero', 'feature-grid', 'call-to-action' ) as $slug ) {
-	$pattern = WP_Block_Patterns_Registry::get_instance()->get_registered( 'starter/' . $slug );
-	$check( is_array( $pattern ) && has_block( 'core/group', $pattern['content'] ), 'Pattern registers as native markup: ' . $slug );
+$registry     = WP_Block_Patterns_Registry::get_instance();
+$expect_intro = '0' !== ( $args[0] ?? '1' );
+$check( $expect_intro === $registry->is_registered( 'starter/intro' ), 'Introduction registration matches the v1 composition.' );
+$public_patterns = array( 'hero', 'feature-grid', 'call-to-action' );
+if ( $expect_intro ) {
+	$public_patterns[] = 'intro';
 }
+foreach ( $public_patterns as $slug ) {
+	$pattern = $registry->get_registered( 'starter/' . $slug );
+	$check( is_array( $pattern ) && false !== ( $pattern['inserter'] ?? true ) && has_block( 'core/group', $pattern['content'] ), 'Pattern registers as native inserter markup: ' . $slug );
+}
+$not_found = $registry->get_registered( 'starter/not-found' );
+$check( is_array( $not_found ) && false === ( $not_found['inserter'] ?? null ) && has_block( 'core/search', $not_found['content'] ), 'The 404 pattern is registered with native search and hidden from the inserter.' );
 $styles = wp_get_global_styles();
 $check( isset( $styles['color']['background'] ) && count( WP_Theme_JSON_Resolver::get_style_variations() ) > 0, 'Global Styles and theme variation load.' );
 $check( current_theme_supports( 'wp-block-styles' ) && wp_style_is( 'wp-block-library', 'registered' ), 'Native block asset and theme support are available.' );

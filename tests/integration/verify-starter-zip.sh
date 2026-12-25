@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [[ ( $# != 2 && $# != 4 ) || ! -r $1 || ! $2 =~ ^[0-9a-f]{64}$ ]]; then
-  printf 'Usage: bash tests/integration/verify-starter-zip.sh ZIP SHA256 [PHASE02_ZIP PHASE02_SHA256]\n' >&2
+  printf 'Usage: bash tests/integration/verify-starter-zip.sh ZIP SHA256 [BASELINE_ZIP BASELINE_SHA256]\n' >&2
   exit 2
 fi
 archive=$(realpath -- "$1")
@@ -48,23 +48,42 @@ install_zip() {
 }
 upgrade_fixture() {
   cli sh -ec 'cat > /tmp/design-upgrade.php; wp eval-file /tmp/design-upgrade.php "$1"' sh "$1" < tests/integration/starter-design-upgrade.php
+  cli sh -ec 'cat > /tmp/component-upgrade.php; wp eval-file /tmp/component-upgrade.php "$1"' sh "$1" < tests/integration/starter-component-upgrade.php
   node --input-type=module <<'JAVASCRIPT'
 import { chromium, expect } from '@playwright/test';
 
 const browser = await chromium.launch(process.env.WPTF_BROWSER_CHANNEL ? { channel: process.env.WPTF_BROWSER_CHANNEL } : {});
 try {
-  const page = await browser.newPage();
-  const response = await page.goto(`${process.env.WPTF_TEST_URL}/wptf-design-upgrade/`);
+  const page = await browser.newPage({ baseURL: process.env.WPTF_TEST_URL });
+  const response = await page.goto('/wptf-design-upgrade/');
   expect(response.status()).toBe(200);
   const block = page.getByText('Preset upgrade fixture', { exact: true });
   await expect(block).toHaveClass(/\bhas-accent-color\b/);
   await expect(block).toHaveCSS('color', 'rgb(23, 72, 125)');
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(216, 236, 229)');
+  await expect(page.getByRole('main').getByRole('heading', { name: 'Saved pattern-derived upgrade heading' })).toBeVisible();
+  await expect(page.getByRole('main').getByText('Saved upgrade page template')).toBeVisible();
+  await expect(page.getByRole('banner').getByText('Saved upgrade header part')).toBeVisible();
+  await page.goto('/wp-login.php');
+  await page.locator('#loginform').evaluate((form, password) => {
+    form.elements.namedItem('log').value = 'wptf-admin';
+    form.elements.namedItem('pwd').value = password;
+  }, process.env.WPTF_ADMIN_SECRET);
+  await page.locator('#wp-submit').click();
+  await expect(page).toHaveURL(/\/wp-admin\//);
+  for (const [route, marker] of [
+    ['/wp_template/starter//page', 'Saved upgrade page template'],
+    ['/wp_template_part/starter//header', 'Saved upgrade header part'],
+  ]) {
+    await page.goto(`/wp-admin/site-editor.php?p=${encodeURIComponent(route)}&canvas=edit`);
+    await expect(page.frameLocator('iframe[name="editor-canvas"]').getByText(marker, { exact: true }))
+      .toBeVisible({ timeout: 30_000 });
+  }
 } finally {
   await browser.close();
 }
 JAVASCRIPT
-  printf 'PASSED: frontend retained the saved background and accent-bearing block (%s)\n' "$1"
+  printf 'PASSED: frontend and Site Editor rendered saved upgrade customizations (%s)\n' "$1"
 }
 trap 'result=$?; compose down --volumes || result=1; rm -f -- "$override"; rmdir -- "$scratch" || result=1; exit "$result"' EXIT
 
@@ -97,5 +116,5 @@ fi
 cli sh -ec 'cat > /tmp/fixture.php; wp eval-file /tmp/fixture.php' < infrastructure/wordpress/seed.php
 wp eval 'if ( wp_get_mu_plugins() || get_option( "active_plugins" ) ) { WP_CLI::error( "Expected a stock site without active plugins." ); }'
 compose exec -T -w /var/www/html wordpress php < tests/integration/starter-setup-lifecycle.php
-cli sh -ec 'cat > /tmp/acceptance.php; wp eval-file /tmp/acceptance.php' < tests/integration/starter-acceptance.php
+cli sh -ec 'cat > /tmp/acceptance.php; wp eval-file /tmp/acceptance.php "$1"' sh "${WPTF_EXPECT_INTRO:-1}" < tests/integration/starter-acceptance.php
 pnpm exec playwright test

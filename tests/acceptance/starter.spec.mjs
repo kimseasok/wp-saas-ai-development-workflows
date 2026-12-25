@@ -195,3 +195,122 @@ test('applies and persists the native Warm style variation', async ({ page }) =>
     }
   }
 });
+
+test('discovers and inserts the shared Introduction from the native inserter', async ({ page }) => {
+  await logInToFixture(page);
+  await page.goto('/wp-admin/post-new.php?post_type=page');
+  const guide = page.getByRole('dialog', { name: 'Welcome to the editor' });
+  const inserter = page.getByRole('button', { name: 'Block Inserter', exact: true });
+  await expect(guide.or(inserter)).toBeVisible();
+  if (await guide.isVisible()) await guide.getByRole('button', { name: 'Close' }).click();
+  await inserter.click();
+  await page.getByRole('tab', { name: 'Patterns', exact: true }).click();
+  const patterns = page.getByRole('tabpanel', { name: 'Patterns' });
+  const search = patterns.getByRole('searchbox', { name: 'Search', exact: true });
+  const intro = patterns.getByRole('option', { name: 'Introduction', exact: true });
+  if (process.env.WPTF_EXPECT_INTRO === '0') {
+    await search.fill('Hero');
+    const hero = patterns.getByRole('option', { name: 'Hero', exact: true });
+    await expect(hero).toBeVisible();
+    await search.fill('Introduction');
+    await expect(hero).toHaveCount(0);
+    await expect(intro).toHaveCount(0);
+    return;
+  }
+  await search.fill('Introduction');
+  await intro.click();
+  const canvas = page.frameLocator('iframe[name="editor-canvas"]');
+  const editorHeadings = canvas.locator('[data-type="core/heading"]');
+  const introHeading = editorHeadings.filter({ hasText: /^Introduction$/ });
+  await expect(introHeading).toBeVisible();
+  const editedIntro = 'Introduction for the fixture';
+  await introHeading.fill(editedIntro);
+  const postId = await page.evaluate(async () => {
+    const { apiFetch, blocks, data } = window.wp;
+    const [theme] = await apiFetch({ path: '/wp/v2/themes?status=active' });
+    const url = theme._links['wp:user-global-styles'][0].href;
+    await apiFetch({ url, method: 'POST', data: { settings: {}, styles: {} } });
+    const registered = await apiFetch({ path: '/wp/v2/block-patterns/patterns' });
+    for (const slug of ['call-to-action', 'hero']) {
+      const pattern = registered.find(entry => entry.name === `starter/${slug}`);
+      if (!pattern) throw new Error(`Missing registration: ${slug}`);
+      const [section] = blocks.parse(pattern.content);
+      if (!section?.isValid || !section.innerBlocks.every(block => block.isValid)) {
+        throw new Error(`Invalid native markup: ${slug}`);
+      }
+      data.dispatch('core/block-editor').insertBlocks([section]);
+    }
+    const editor = data.dispatch('core/editor');
+    editor.editPost({ title: 'Shared library fixture', slug: 'shared-library-fixture', status: 'publish' });
+    await editor.savePost();
+    const saved = data.select('core/editor');
+    if (!saved.didPostSaveRequestSucceed()) throw new Error('Pattern save failed');
+    return saved.getCurrentPostId();
+  });
+  const headings = [editedIntro, 'Ready to start?', 'Build your next page'];
+  await page.goto(`/wp-admin/post.php?post=${postId}&action=edit`);
+  for (const name of headings) await expect(editorHeadings.filter({ hasText: name })).toBeVisible();
+  for (const width of [390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/shared-library-fixture/');
+    const body = page.locator('body');
+    await expect(body).toHaveCSS('font-family', 'system-ui, sans-serif');
+    if (process.env.WPTF_EXPECT_SURFACE) {
+      await expect(body).toHaveCSS('background-color', process.env.WPTF_EXPECT_SURFACE);
+    }
+    for (const name of headings) {
+      const heading = page.getByRole('main').getByRole('heading', { name, exact: true });
+      await expect(heading).toBeVisible();
+      await expect(heading).toHaveJSProperty('tagName', 'H2');
+      const colors = await heading.evaluate(element => {
+        let background = element;
+        while (getComputedStyle(background).backgroundColor === 'rgba(0, 0, 0, 0)' && background.parentElement) {
+          background = background.parentElement;
+        }
+        return [getComputedStyle(element).color, getComputedStyle(background).backgroundColor];
+      });
+      const levels = colors.map(color => {
+        expect(color).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
+        const [red, green, blue] = color.match(/\d+/g).map(value => {
+          const channel = Number(value) / 255;
+          return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+      });
+      expect((Math.max(...levels) + 0.05) / (Math.min(...levels) + 0.05)).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+});
+
+test('saves and reopens template and template part changes in Site Editor', async ({ page }) => {
+  await logInToFixture(page);
+  for (const [kind, slug, marker] of [
+    ['wp_template', 'page', 'Saved starter page template'],
+    ['wp_template_part', 'header', 'Saved starter header part'],
+  ]) {
+    const id = `starter//${slug}`;
+    const editorUrl = `/wp-admin/site-editor.php?p=${encodeURIComponent(`/${kind}/${id}`)}&canvas=edit`;
+    await page.goto(editorUrl);
+    const canvas = page.frameLocator('iframe[name="editor-canvas"]');
+    await expect(canvas.locator('body')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => Boolean(window.wp?.blocks?.getBlockType('core/paragraph')))).toBe(true);
+    await page.evaluate(async ({ kind, id, marker }) => {
+      const { blocks, data } = window.wp;
+      const record = await data.resolveSelect('core').getEntityRecord('postType', kind, id);
+      if (!record) throw new Error(`Missing editor entity ${id}`);
+      const original = record.content.raw;
+      const addition = blocks.serialize([blocks.createBlock('core/paragraph', { content: marker })]);
+      const content = kind === 'wp_template' ? original.replace('</main>', `${addition}\n</main>`) : `${original}\n${addition}`;
+      if (!content.includes(marker)) throw new Error(`Could not add fixture to ${id}`);
+      const core = data.dispatch('core');
+      core.editEntityRecord('postType', kind, id, { content });
+      await core.saveEditedEntityRecord('postType', kind, id, { throwOnError: true });
+    }, { kind, id, marker });
+    await page.goto(editorUrl);
+    await expect(canvas.getByText(marker, { exact: true })).toBeVisible();
+  }
+  await page.goto('/wptf-about/');
+  await expect(page.getByRole('main').getByText('Saved starter page template', { exact: true })).toBeVisible();
+  await expect(page.getByRole('banner').getByText('Saved starter header part', { exact: true })).toBeVisible();
+});

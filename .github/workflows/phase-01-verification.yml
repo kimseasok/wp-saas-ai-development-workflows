@@ -37,6 +37,60 @@ jobs:
           set -o pipefail
           mkdir -p artifacts/phase-01-remediation
           make verify 2>&1 | tee artifacts/phase-01-remediation/ci-verify.log
+      - name: Verify standalone starter compositions
+        run: |
+          set -euo pipefail
+          evidence=artifacts/phase-04-pattern-template-libraries
+          mkdir -p "$evidence"
+          scratch=$(mktemp -d)
+          trap 'rm -r -- "$scratch"' EXIT
+          {
+            for variant in default warm; do
+              config=themes/starter/starter.json
+              surface='rgb(255, 255, 255)'
+              if [[ $variant == warm ]]; then
+                config=themes/starter/starter-warm.json
+                surface='rgb(255, 245, 231)'
+              fi
+              archive="$evidence/starter-$variant.zip"
+              for repeat in first second; do
+                node tools/builder/build-starter.mjs "$config" "$scratch/$variant-$repeat"
+                python3 -B tools/packager/pack-starter.py "$scratch/$variant-$repeat" "$scratch/$variant-$repeat.zip"
+              done
+              cmp "$scratch/$variant-first.zip" "$scratch/$variant-second.zip"
+              cp "$scratch/$variant-first.zip" "$archive"
+              sha256sum "$archive" >> "$evidence/SHA256SUMS"
+              digest=$(sha256sum "$archive" | cut -d ' ' -f 1)
+              WPTF_EXPECT_SURFACE="$surface" bash tests/integration/verify-starter-zip.sh "$archive" "$digest"
+            done
+            node --input-type=module -e '
+              import { readFileSync, writeFileSync } from "node:fs";
+              const config = JSON.parse(readFileSync("themes/starter/starter.json", "utf8"));
+              writeFileSync(process.argv[1], JSON.stringify({ ...config, patterns: [] }));
+            ' "$scratch/empty.json"
+            node tools/builder/build-starter.mjs "$scratch/empty.json" "$scratch/empty"
+            python3 -B tools/packager/pack-starter.py "$scratch/empty" "$scratch/empty.zip"
+            digest=$(sha256sum "$scratch/empty.zip" | cut -d ' ' -f 1)
+            WPTF_EXPECT_INTRO=0 bash tests/integration/verify-starter-zip.sh "$scratch/empty.zip" "$digest"
+
+            phase03_commit=102ddbcab8d6ae501f910a3c2174d372295cd569
+            phase03_digest=6d180026da92bb2702c07f7adddc9aeba457cf8828197f6c4d5702eb425987b7
+            git fetch --no-tags --depth=1 origin "$phase03_commit"
+            mkdir "$scratch/phase03"
+            git archive "$phase03_commit" | tar -x -C "$scratch/phase03"
+            (
+              cd "$scratch/phase03"
+              pnpm install --frozen-lockfile
+              node tools/validator/provision-theme-schema.mjs
+              node tools/builder/build-starter.mjs themes/starter/starter.json "$scratch/phase03-theme"
+              python3 -B tools/packager/pack-starter.py "$scratch/phase03-theme" "$scratch/phase03.zip"
+            )
+            printf '%s  %s\n' "$phase03_digest" "$scratch/phase03.zip" | sha256sum -c -
+            archive="$evidence/starter-default.zip"
+            digest=$(sha256sum "$archive" | cut -d ' ' -f 1)
+            WPTF_EXPECT_SURFACE='rgb(255, 255, 255)' bash tests/integration/verify-starter-zip.sh \
+              "$archive" "$digest" "$scratch/phase03.zip" "$phase03_digest"
+          } 2>&1 | tee "$evidence/ci-stock.log"
       - name: Retain test evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -45,4 +99,5 @@ jobs:
           path: |
             artifacts/phase-01-remediation/ci-verify.log
             artifacts/phase-01-remediation/playwright-*/
+            artifacts/phase-04-pattern-template-libraries/
           if-no-files-found: ignore

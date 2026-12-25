@@ -38,9 +38,13 @@ if ( 'prepare' === $fixture_action ) {
 	WP_CLI::error( 'Expected prepare or verify.' );
 }
 
-$response     = rest_do_request( new WP_REST_Request( 'GET', $route ) );
-$fixture_page = get_page_by_path( 'wptf-design-upgrade' );
-if ( 200 !== $response->get_status() || '#d8ece5' !== ( $response->get_data()['styles']['color']['background'] ?? null ) || '#d8ece5' !== ( wp_get_global_styles( array( 'color', 'background' ) ) ) || ! $fixture_page || $content !== $fixture_page->post_content ) {
+$response         = rest_do_request( new WP_REST_Request( 'GET', $route ) );
+$fixture_page     = get_page_by_path( 'wptf-design-upgrade' );
+$stored_content   = $fixture_page ? $fixture_page->post_content : '';
+$expected_content = 'verify' === $fixture_action
+	? str_starts_with( $stored_content, $content )
+	: $content === $stored_content;
+if ( 200 !== $response->get_status() || '#d8ece5' !== ( $response->get_data()['styles']['color']['background'] ?? null ) || '#d8ece5' !== ( wp_get_global_styles( array( 'color', 'background' ) ) ) || ! $expected_content ) {
 	WP_CLI::error( 'Saved Global Styles or preset-bearing content did not persist.' );
 }
 WP_CLI::success( 'Native Global Styles and preset-bearing post content verified.' );

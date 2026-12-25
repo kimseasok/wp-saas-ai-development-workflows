@@ -4,7 +4,10 @@ import { makeBaseThemeJson, makeStyleVariation } from '../../packages/design-sys
 import { readStarterConfig } from '../validator/validate-starter.mjs';
 import { validateThemeDocument } from '../validator/wordpress-theme-schema.mjs';
 import { alternateStyle } from '../../themes/starter/style-variation.mjs';
-import { renderStarterPattern, starterPatterns, starterViews } from '../../themes/starter/composition.mjs';
+import { starterComponents } from '../../themes/starter/composition.mjs';
+import { patternCatalog } from '../../packages/pattern-library/catalog.mjs';
+import { templateCatalog } from '../../packages/template-library/catalog.mjs';
+import { resolveComponents } from './resolve-components.mjs';
 
 const source = path => readFile(new URL(path, import.meta.url), 'utf8');
 
@@ -27,6 +30,13 @@ async function build(configPath, output) {
   const alternate = makeStyleVariation(config.tokens, alternateStyle);
   await validateThemeDocument('theme.json', themeJson);
   await validateThemeDocument('styles/alternate.json', alternate);
+  const { entries, bindings } = starterComponents(config);
+  const components = await resolveComponents({
+    catalog: [patternCatalog, templateCatalog, { entries }],
+    bindings,
+    slug: config.slug,
+    presetSettings: themeJson.settings,
+  });
   const files = {
     'style.css': `/*
 Theme Name: ${config.name}
@@ -51,18 +61,8 @@ require_once __DIR__ . '/inc/setup.php';
 \\${wpNamespace}\\register_theme_setup();
 `,
     'inc/setup.php': setup.replace(namespaceDeclaration, `namespace ${wpNamespace};`),
-    'templates/index.html': (await source('../../packages/template-library/index.html')) + '\n<!-- wp:template-part {"slug":"footer","tagName":"footer"} /-->\n',
-    'parts/header.html': await source('../../packages/template-library/header.html'),
-    ...starterViews,
+    ...components,
   };
-  for (const pattern of starterPatterns) {
-    files[`patterns/${pattern[0]}.php`] = renderStarterPattern(pattern);
-  }
-  if (config.patterns.includes('intro')) {
-    files['patterns/intro.php'] = (await source('../../packages/pattern-library/intro.php'))
-      .replaceAll('@theme-slug@', config.slug)
-      .replaceAll('@text-domain@', config.slug);
-  }
 
   // Require a fresh directory so stale files can never become build inputs.
   await mkdir(output);
